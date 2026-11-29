@@ -1,0 +1,261 @@
+#!/bin/bash
+#
+# Title:         BunnyTAK
+# Description:   Puts the Bash Bunny Mark II on TAK as a sensor riding on the computer it is plugged into:
+#                position and status, GeoChat, Bluetooth LE tracker / counter-surveillance watch (AirTag,
+#                Tile, SmartTag, Google Find My, Flock Safety, Axon), watched BLE devices, Bluetooth Remote ID
+#                drones, alerts, a Bluetooth survey data package and a web console. Switch 2 logs Bluetooth
+#                offline and sends it the next time BunnyTAK runs online.
+# Author:        SECT0101
+# Version:       1.0.0
+# Category:      Recon
+# Target:        Any computer that shares its internet with the Bunny (Windows RNDIS, Linux / macOS ECM)
+# Attackmodes:   Ethernet (RNDIS_ETHERNET / ECM_ETHERNET)
+# Dependencies:  None - Python 2.7, openssl and the BLE radio are in the Bash Bunny firmware (1.7).
+#                Also runs on the first Bash Bunny (Mark I, firmware 1.6) without the Bluetooth features.
+#
+# Use only where you are authorized to monitor. Community payload, not supported by Hak5.
+#
+# Switch position 1   online: TAK Server over the host's shared internet, web console
+#                     http://172.16.64.1:8484 from the host
+#                     or on a router's USB port: a LAN address by DHCP with HOSTNAME (default bunnytak),
+#                     web console http://bunnytak:8484 if the router registers DHCP names
+# Switch position 2   offline: Bluetooth watch and log only (a power bank is enough); alerts go to
+#                     loot/BunnyTAK on the Bunny's drive and are sent to TAK next time on switch 1
+#                     (OFFLINE_SWITCH in the settings picks which switch is the offline one)
+#
+# Setup (arming mode, the Bunny shows up as a drive; take the microSD card out first, payloads run
+#        only from internal storage)
+#   1. Copy payload.txt and the bunnytak folder into payloads/switch1 (and payloads/switch2 for the
+#      offline log).
+#   2. Copy your TAK connection package (.zip from your TAK admin) into a folder named bunnytak at the top
+#      of the drive. Optional: a default.cfg there with just the settings to change, e.g.
+#        CALLSIGN: BUNNY-1
+#        MY_ATAK: your-ATAK-callsign
+#   3. Eject, slide to switch 1, plug into the computer and share its internet with the Bunny's
+#      network adapter (README: Getting online). The connection package and default.cfg are taken in
+#      and removed from the drive; the first web console password is left in bunnytak/web-password.txt.
+#
+# LED (same states as every SECT0101 TAK payload)
+#   Magenta solid   starting                  Red slow       setup needed (no server / certificate)
+#   Yellow double   connecting / retrying     Green solid    on TAK, live position (your ATAK)
+#   Green double    on TAK, no live position  Magenta slow   unread chat
+#   Cyan inverse    warning alert (60 s)      Red fast       critical alert (60 s)
+#   Blue slow       switch 2: offline Bluetooth log
+#
+# Files
+#   /root/bunnytak/default.cfg   every setting, "KEY: value" (web console Settings, SSH, or the drive)
+#   /root/bunnytak/certs/        TAK certificates - on the Bunny's internal flash, never on the drive
+#   loot/BunnyTAK/               on the drive: alerts.log, ble-YYYYMMDD.csv, drones.log, survey packages
+#
+case "$(head -c 8192 "$0" 2>/dev/null)" in *$'\r'*) _lf="/tmp/.$(basename "$0").$$.lf"; tr -d '\r' < "$0" > "$_lf" && exec bash "$_lf" "$@";; esac #
+# ^ Saved on Windows? That line removes Windows line endings and runs the payload again.
+
+BASE=${BT_BASE:-/root/bunnytak}
+UDISK=${BT_UDISK:-/root/udisk}
+
+######## SETUP ########
+LED SETUP
+GET SWITCH_POSITION
+udisk mount >/dev/null 2>&1      # the drive, for the app, the drop folder and loot (never shared with the host here)
+
+# setting from the saved settings, else from a drop file on the drive, else the default
+setting() {
+    local v
+    v=$(sed -n "s/^$1:[[:space:]]*//p" "$BASE/default.cfg" "$UDISK/bunnytak/default.cfg" 2>/dev/null | tr -d '\r' | tail -n 1)
+    printf '%s' "${v:-$2}"
+}
+
+# The payload's own files: always the Bunny's internal storage first. With a microSD card in at boot the
+# drive path is the card, so internal storage is mounted on its own and an old copy on the card is ignored.
+SRC=""
+NAND=""
+# the device mounted last on the drive path is the one in use (the SD card can be mounted over internal storage)
+TOP=$(awk -v u="$UDISK" '$2 == u {d = $1} END {print d}' /proc/mounts 2>/dev/null)
+if [ -b /dev/nandf ] && [ "$TOP" != /dev/nandf ]; then
+    NAND=/tmp/bunnytak-nand
+    mkdir -p "$NAND" && mount /dev/nandf "$NAND" 2>/dev/null
+fi
+for d in ${NAND:+"$NAND/payloads/$SWITCH_POSITION/bunnytak"} "$UDISK/payloads/$SWITCH_POSITION/bunnytak" \
+         "$UDISK/payloads/library/recon/BunnyTAK/bunnytak"; do
+    [ -f "$d/bunnytak.py" ] && { SRC=$d; break; }
+done
+mkdir -p "$BASE/app/static" "$BASE/logs"
+if [ -n "$SRC" ]; then
+    cp -f "$SRC"/bunnytak.py "$SRC"/bunny_ble.py "$SRC"/index.html "$BASE/app/" && cp -f "$SRC"/static/* "$BASE/app/static/"
+fi
+[ -n "$NAND" ] && umount "$NAND" 2>/dev/null
+if [ -z "$SRC" ] && [ ! -f "$BASE/app/bunnytak.py" ]; then
+    LED FAIL
+    echo "BunnyTAK: copy the bunnytak folder next to payload.txt" > "$UDISK/bunnytak-error.txt"
+    sync
+    exit 1
+fi
+
+MODE=online
+[ "$SWITCH_POSITION" = "$(setting OFFLINE_SWITCH switch2)" ] && MODE=offline
+
+######## ATTACK: USB Ethernet to the host ########
+case "$(setting NET_MODE auto)" in
+    rndis) NET=RNDIS_ETHERNET ;;
+    ecm)   NET=ECM_ETHERNET ;;
+    *)     NET=AUTO_ETHERNET ;;
+esac
+ATTACKMODE $NET
+
+# route to the internet through the host (Hak5's sharing setup gives the host 172.16.64.64)
+GW=$(setting HOST_GW 172.16.64.64)
+for _ in $(seq 1 20); do ip -4 addr show usb0 2>/dev/null | grep -q inet && break; sleep 1; done
+
+# On a router's USB port: ask the router for an address by DHCP and give it the Bunny's hostname.
+# The Bunny keeps 172.16.64.1 as well. Its own DHCP server (for a laptop) is stopped only while it
+# asks, and stays off when a router answers, so it never hands out addresses on someone else's LAN.
+# In auto mode the USB link can switch from ECM to RNDIS after boot; a watcher asks again if the
+# address goes away. Every step is logged to logs/dhcp.log (shown in the web console).
+DHCP_STATE=/tmp/bunnytak-dhcp
+DHCP_LOG="$BASE/logs/dhcp.log"
+DHC="-cf /tmp/bunnytak-dhclient.conf -pf /tmp/bunnytak-dhclient.pid -lf /tmp/bunnytak-dhclient.leases"
+echo none > "$DHCP_STATE"
+HN=$(setting HOSTNAME bunnytak | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9-' | cut -c1-63 | sed 's/^-*//; s/-*$//')
+HN=${HN:-bunnytak}
+dlog() {
+    [ -f "$DHCP_LOG" ] && [ "$(wc -l < "$DHCP_LOG")" -gt 400 ] && tail -n 200 "$DHCP_LOG" > "$DHCP_LOG.tmp" && mv -f "$DHCP_LOG.tmp" "$DHCP_LOG"
+    echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$DHCP_LOG"
+}
+# 172.16.64.1 gets its own label, so the DHCP client never removes it with the router's address
+bunny_ip() {
+    ip -4 addr show usb0 2>/dev/null | grep -q 'inet 172\.16\.64\.1/.*usb0:bt' && return
+    ip addr del 172.16.64.1/24 dev usb0 2>/dev/null
+    ip addr add 172.16.64.1/24 dev usb0 label usb0:bt 2>/dev/null
+}
+# Every Bash Bunny has the same address on its USB network (5a:00:00:5a:5a:00), so two Bunnies on one
+# LAN would get the same lease and fight over it. On a LAN the Bunny uses its own address instead, made
+# from its hostname: the same on every boot, different for each hostname (locally administered, 02:...).
+if command -v md5sum >/dev/null 2>&1; then
+    LAN_MAC=$(printf '%s' "$HN" | md5sum | cut -c1-10 | sed 's/../&:/g; s/:$//; s/^/02:/')
+else
+    LAN_MAC=$(printf '%08x' "$(printf '%s' "$HN" | cksum | cut -d' ' -f1)" | sed 's/../&:/g; s/:$//; s/^/02:b7:/')
+fi
+lan_mac() {
+    [ "$(cat /sys/class/net/usb0/address 2>/dev/null)" = "$LAN_MAC" ] && return 0
+    prev=$(cat /sys/class/net/usb0/address 2>/dev/null)
+    # most USB network drivers change the address only while the link is down
+    if ! ip link set dev usb0 address "$LAN_MAC" 2>/dev/null; then
+        ip link set dev usb0 down 2>/dev/null
+        ip link set dev usb0 address "$LAN_MAC" 2>/dev/null
+        ip link set dev usb0 up 2>/dev/null
+    fi
+    if [ "$(cat /sys/class/net/usb0/address 2>/dev/null)" = "$LAN_MAC" ]; then
+        dlog "usb0 address $prev -> $LAN_MAC (made from the hostname $HN)"
+    else
+        dlog "could not change the usb0 address from $prev to $LAN_MAC"
+    fi
+}
+# one DHCP try on usb0; sets LAN_IP and ROUTER, writes the state file
+dhcp_try() {
+    LAN_IP=""
+    ROUTER=""
+    lan_mac
+    # shellcheck disable=SC2086
+    [ -s /tmp/bunnytak-dhclient.pid ] && dhclient -x $DHC usb0 >/dev/null 2>&1
+    rm -f /tmp/bunnytak-dhclient.leases
+    cp -f /etc/resolv.conf /tmp/bunnytak-resolv.conf 2>/dev/null
+    # shellcheck disable=SC2086
+    if dhclient -1 $DHC usb0 >/dev/null 2>&1; then
+        LAN_IP=$(sed -n 's/^ *fixed-address \([0-9.]*\);.*/\1/p' /tmp/bunnytak-dhclient.leases | tail -n 1)
+        ROUTER=$(sed -n 's/^ *option routers \([0-9.]*\).*/\1/p' /tmp/bunnytak-dhclient.leases | tail -n 1)
+        if [ -n "$LAN_IP" ]; then
+            dlog "lease $LAN_IP from router ${ROUTER:-none} (usb0 #$(cat /sys/class/net/usb0/ifindex 2>/dev/null))"
+        else
+            dlog "DHCP answered without an address"
+        fi
+        # a lease whose router never answers (a host with an old sharing setup) is given back;
+        # a new link can take a few seconds, so it gets about 12 seconds
+        if [ -n "$LAN_IP" ] && [ -n "$ROUTER" ]; then
+            ok=""
+            for _ in 1 2 3 4 5 6; do
+                if ping -c 1 -W 2 "$ROUTER" >/dev/null 2>&1 || ip neigh show "$ROUTER" dev usb0 2>/dev/null | grep -q lladdr; then
+                    ok=1
+                    break
+                fi
+                sleep 1
+            done
+            if [ -z "$ok" ]; then
+                dlog "router $ROUTER does not answer after 12 s ($(ip neigh show "$ROUTER" dev usb0 2>/dev/null | head -n 1)): lease given back"
+                LAN_IP=""
+            fi
+        fi
+        if [ -z "$LAN_IP" ]; then
+            # shellcheck disable=SC2086
+            dhclient -r $DHC usb0 >/dev/null 2>&1
+            [ -s /tmp/bunnytak-resolv.conf ] && cp -f /tmp/bunnytak-resolv.conf /etc/resolv.conf
+        fi
+    else
+        dlog "no DHCP answer on usb0"
+    fi
+    if [ -n "$LAN_IP" ]; then
+        bunny_ip
+        [ -n "$ROUTER" ] && ip route replace default via "$ROUTER" dev usb0 2>/dev/null
+        echo "lease $LAN_IP ${ROUTER:-none} $HN" > "$DHCP_STATE"
+    fi
+    ip -4 addr show usb0 2>/dev/null | grep -q 'inet 172\.16\.64\.1/' || ip addr add 172.16.64.1/24 dev usb0 2>/dev/null
+    [ -n "$LAN_IP" ]
+}
+# The Bunny's own name (Hak5's default is "bunny" on every Bunny) is set to HOSTNAME as well: some
+# routers name a device from what it announces on the LAN, not from its DHCP request
+if [ "$MODE" = online ] && [ "$(hostname 2>/dev/null)" != "$HN" ]; then
+    dlog "system hostname $(hostname 2>/dev/null) -> $HN"
+    echo "$HN" > /etc/hostname
+    hostname "$HN" 2>/dev/null
+    grep -q "[[:space:]]$HN\$" /etc/hosts 2>/dev/null || echo "127.0.1.1 $HN" >> /etc/hosts
+    for svc in avahi-daemon nmbd; do
+        systemctl is-active --quiet "$svc" 2>/dev/null && systemctl restart "$svc" 2>/dev/null
+    done
+fi
+if [ "$MODE" = online ] && [ "$(setting NET_DHCP auto)" != off ] && command -v dhclient >/dev/null 2>&1; then
+    printf 'timeout 12;\ninitial-interval 1;\nsend host-name "%s";\nrequest subnet-mask, broadcast-address, routers, domain-name-servers, domain-name;\n' "$HN" > /tmp/bunnytak-dhclient.conf
+    dlog "boot: asking for a LAN address as $HN (USB $NET)"
+    systemctl stop isc-dhcp-server 2>/dev/null
+    if dhcp_try; then
+        # a router answered: watch the address and ask again if the USB link is rebuilt
+        (
+            while sleep 10; do
+                ip link show usb0 >/dev/null 2>&1 || continue
+                if ! ip -4 addr show usb0 2>/dev/null | grep -q "inet $LAN_IP/"; then
+                    dlog "LAN address $LAN_IP is gone (USB link changed?): asking again"
+                    echo none > "$DHCP_STATE"
+                    # the firmware may restart its own DHCP server with the new link: never on a router's LAN
+                    systemctl is-active --quiet isc-dhcp-server 2>/dev/null && dlog "the Bunny's DHCP server came back on: stopped" && systemctl stop isc-dhcp-server 2>/dev/null
+                    sleep 3
+                    dhcp_try || sleep 20
+                fi
+            done
+        ) &
+    else
+        dlog "no router: the Bunny's own DHCP server is back on for a laptop"
+        systemctl start isc-dhcp-server 2>/dev/null
+    fi
+else
+    dlog "boot: no LAN DHCP (mode $MODE, NET_DHCP $(setting NET_DHCP auto))"
+fi
+if [ "$MODE" = online ] && ! ip route 2>/dev/null | grep -q '^default'; then
+    ip route add default via "$GW" dev usb0 2>/dev/null || route add default gw "$GW" usb0 2>/dev/null
+fi
+grep -q '^nameserver' /etc/resolv.conf 2>/dev/null || echo "nameserver $(setting DNS 8.8.8.8)" >> /etc/resolv.conf
+
+######## SPECIAL: the BunnyTAK service (restarted if it stops) ########
+export -f LED 2>/dev/null       # LED is a firmware function on some builds: pass it to the service's shells
+[ -s "$BASE/bunnytak.pid" ] && kill "$(cat "$BASE/bunnytak.pid")" 2>/dev/null
+tries=0
+while [ $tries -lt 5 ]; do
+    BT_BASE=$BASE BT_UDISK=$UDISK BT_MODE=$MODE BT_USB=$NET python "$BASE/app/bunnytak.py" >> "$BASE/logs/console.log" 2>&1 &
+    echo $! > "$BASE/bunnytak.pid"
+    wait $!
+    tries=$((tries + 1))
+    LED FAIL
+    sleep 10
+done
+
+######## CLEANUP ########
+sync
+LED FAIL

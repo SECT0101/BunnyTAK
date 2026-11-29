@@ -1,0 +1,20 @@
+# Never commit TAK certificates or keys
+*.p12
+*.pem
+*.key
+*.crt
+*.zip
+
+# Settings and state saved on the Bunny
+default.cfg
+web-password.txt
+state.json
+devices.json
+
+# Local test artifacts
+*.log
+*.pcap
+*.bin
+__pycache__/
+*.pyc
+.DS_Store

@@ -1,0 +1,20 @@
+name: shellcheck
+
+on: [push, pull_request]
+
+jobs:
+  shellcheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: ShellCheck payload.txt
+        run: shellcheck -s bash -S warning -e SC2034 payloads/library/recon/BunnyTAK/payload.txt
+      - name: ShellCheck the router setup script (POSIX sh, for OpenWrt's ash)
+        run: shellcheck -s sh payloads/library/recon/BunnyTAK/router/bunnytak-router-setup.sh
+      - name: Bash syntax
+        run: bash -n payloads/library/recon/BunnyTAK/payload.txt
+      - name: Python syntax and Python 2.7 compatibility (the Bunny runs Python 2.7)
+        run: |
+          pip install vermin pyflakes
+          python -m py_compile payloads/library/recon/BunnyTAK/bunnytak/*.py
+          vermin -q --no-tips -t=2.7- -t=3.4- --violations payloads/library/recon/BunnyTAK/bunnytak/

@@ -1,0 +1,26 @@
+name: release
+
+# Publishing a release (tag like v1.0.0) attaches BunnyTAK-v<version>.zip: payload.txt and the bunnytak
+# folder, ready to copy into payloads/switch1 (and switch2) on the Bunny, plus bunnytak-router-setup.sh
+# (run on an OpenWrt router or Linux box, not on the Bunny).
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+      - name: Attach the payload zip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          t="${{ github.event.release.tag_name }}"
+          cd payloads/library/recon/BunnyTAK && zip -r "$GITHUB_WORKSPACE/BunnyTAK-$t.zip" payload.txt README.md bunnytak -x '*/default.cfg'
+          gh release upload "$t" "$GITHUB_WORKSPACE/BunnyTAK-$t.zip" router/bunnytak-router-setup.sh --clobber
