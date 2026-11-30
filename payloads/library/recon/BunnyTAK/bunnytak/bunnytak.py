@@ -32,7 +32,7 @@ else:
 from xml.sax.saxutils import escape as _xesc                               # noqa: E402
 
 OSE = (OSError, IOError)
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 BUILD = ""                       # test builds only; blank for a release
 PRODUCT = "BunnyTAK"
 BASE = os.environ.get("BT_BASE", "/root/bunnytak")
@@ -320,6 +320,7 @@ def cfg_set(changes):
 # ----------------------------------------------------------------------------------------------
 LOGQ = []
 LOG_LOCK = threading.Lock()
+PREV_LOG = os.path.join(LOGS, "log-before-restart.txt")   # what bunnytak.log held when this run started
 
 
 def log(msg, level="info"):
@@ -2276,7 +2277,11 @@ def state_json():
             if p["lat"] is not None:
                 d["dist"], d["brg"] = dist_brg(p["lat"], p["lon"], c["lat"], c["lon"])
             contacts.append(d)
+        for c in contacts:     # TAK users (ATAK, WinTAK, iTAK...) vs everything else on the map
+            c["user"] = c["type"].startswith("a-f-G-U-C") or bool(c.get("team")) or bool(c.get("endpoint"))
         contacts.sort(key=lambda c: c.get("dist", 0))
+        users = [c for c in contacts if c["user"]]
+        contacts = users + [c for c in contacts if not c["user"]][:400]
         ble = []
         for m, d in S["ble"]["devices"].items():
             e = devs.get(m, {})
@@ -2291,7 +2296,7 @@ def state_json():
         out = {"product": PRODUCT, "version": VERSION + ((" (%s)" % BUILD) if BUILD else ""), "device": DEVICE, "mode": MODE, "callsign": cfg("CALLSIGN"),
                "uid": my_uid(), "now": now, "uptime": now - S["started"],
                "tak": dict(S["tak"], host=cfg("TAK_HOST"), port=cfg("TAK_PORT"), proto=cfg("TAK_PROTO"), queued=queue_len()),
-               "pos": p, "status": S["status"], "contacts": contacts[:500], "chat": S["chat"][-150:], "unread": S["unread"],
+               "pos": p, "status": S["status"], "contacts": contacts, "chat": S["chat"][-150:], "unread": S["unread"],
                "dm_targets": sorted(dm_targets(), key=lambda n: n.lower()),
                "alerts": S["alerts"][-100:][::-1], "alert_kinds": ALERT_KINDS, "quiet": in_quiet_hours(),
                "ble": {"state": S["ble"]["state"], "error": S["ble"]["error"], "frames": S["ble"]["frames"],
@@ -2313,6 +2318,25 @@ def action(a, d):
             S["unread"] = 0
         led()
         return "read"
+    if a == "chat_delete":
+        # one message, by its TAK message id (or its time when it has none)
+        mid, when = d.get("id") or "", d.get("time")
+        with SL:
+            n = len(S["chat"])
+            S["chat"] = [m for m in S["chat"] if not ((mid and m.get("id") == mid) or
+                                                      (not mid and when is not None and abs(m.get("time", 0) - float(when)) < 0.001))]
+            gone = n - len(S["chat"])
+        if not gone:
+            raise RuntimeError("message not found")
+        save_state()
+        return "deleted"
+    if a == "chat_clear":
+        with SL:
+            S["chat"] = []
+            S["unread"] = 0
+        save_state()
+        led()
+        return "chat cleared"
     if a == "clear_alerts":
         with SL:
             S["alerts"] = []
@@ -2374,7 +2398,59 @@ def action(a, d):
         return restore_certs()
     if a == "diagnose":
         return "\n".join(diagnose())
+    if a == "port_check":
+        return port_check()
     raise RuntimeError("unknown action")
+
+
+PORT_CHECKS = [
+    ("Interfaces", "ip -br link 2>/dev/null || ip link; echo; ip -br addr 2>/dev/null || ip addr"),
+    ("USB network (usb0)", "echo \"address $(cat /sys/class/net/usb0/address 2>/dev/null), state $(cat /sys/class/net/usb0/operstate 2>/dev/null)\"; "
+                           "echo \"interfaces: $(ls /sys/class/net | tr '\\n' ' ')\""),
+    ("Routes", "ip route"),
+    ("DNS servers", "grep -v '^#' /etc/resolv.conf"),
+    ("Reach the host / router and the internet",
+     "gw=$(ip route | awk '/^default/ {print $3; exit}'); echo \"default gateway: ${gw:-none}\"; "
+     "[ -n \"$gw\" ] && ping -c 1 -W 2 \"$gw\" | grep -E 'bytes from|100% packet loss'; "
+     "ping -c 1 -W 3 8.8.8.8 | grep -E 'bytes from|100% packet loss'"),
+    ("Neighbours (ARP)", "ip neigh"),
+    ("The Bunny's own DHCP server (for a laptop)", "systemctl is-active isc-dhcp-server 2>&1"),
+    ("LAN address from a router (DHCP)", "cat /tmp/bunnytak-dhcp 2>/dev/null; echo; tail -n 12 %s 2>/dev/null"),
+    ("Listening ports", "netstat -ltn 2>/dev/null || ss -ltn"),
+]
+
+
+def port_check():
+    """Read-only checks of the Bunny's USB network, routes, DNS and DHCP, and whether the TAK Server's
+    port answers. Shown in the web console (Setup > Port check), so no SSH is needed."""
+    out = ["%s %s port check, %s, %s, USB %s" % (PRODUCT, VERSION, time.strftime("%Y-%m-%d %H:%M:%S"), DEVICE, USB_MODE or "?")]
+    for title, cmd in PORT_CHECKS:
+        if "%s" in cmd:
+            cmd = cmd % os.path.join(LOGS, "dhcp.log")
+        rc, txt = run(["sh", "-c", cmd], timeout=15)
+        out.append("== %s\n%s" % (title, txt.strip() or "(nothing)"))
+    host, port = cfg("TAK_HOST"), cfgi("TAK_PORT", 8089)
+    lines = []
+    for name in (host, "google.com"):
+        try:
+            lines.append("%s -> %s" % (name, ", ".join(sorted(set(a[4][0] for a in socket.getaddrinfo(name, None, socket.AF_INET))))))
+        except Exception as e:
+            lines.append("%s -> FAILED (%s)" % (name, es(e)))
+    out.append("== Name lookup\n" + "\n".join(lines))
+    t0 = time.time()
+    try:
+        sk = socket.create_connection((host, port), 6)
+        sk.close()
+        txt = "%s:%d answers (%d ms)" % (host, port, (time.time() - t0) * 1000)
+    except Exception as e:
+        txt = "%s:%d FAILED (%s)" % (host, port, es(e))
+    out.append("== TAK Server port\n" + txt)
+    txt = "\n\n".join(out)
+    try:      # also over SSH: /root/bunnytak/logs/port-check.txt
+        write_text(os.path.join(LOGS, "port-check.txt"), txt[:60000] + "\n")
+    except OSE:
+        pass
+    return txt
 
 
 def diagnose():
@@ -2512,6 +2588,9 @@ class Web(BaseHTTPRequestHandler):
             fname, body, _ = survey_build()
             return self.send(200, body, "application/octet-stream", extra=[("Content-Disposition", 'attachment; filename="%s"' % fname)])
         if path == "/api/log":
+            if "prev=1" in self.path:
+                txt = rd(PREV_LOG) or "(no log from before the last restart)"
+                return self.send(200, txt.encode("utf-8"), "text/plain; charset=utf-8")
             with LOG_LOCK:
                 return self.send(200, "\n".join(LOGQ[-250:]).encode("utf-8"), "text/plain; charset=utf-8")
         self.send(404, b'{"error":"not found"}')
@@ -2630,6 +2709,12 @@ def main():
     for d in (BASE, APP, CERTS, LOGS):
         mkd(d)
     os.chmod(CERTS, 0o700)
+    # the last run's log is kept for the web console (Setup > Log from before the last restart)
+    try:
+        if os.path.exists(os.path.join(LOGS, "bunnytak.log")):
+            os.rename(os.path.join(LOGS, "bunnytak.log"), PREV_LOG)
+    except OSE:
+        pass
     clock_restore()
     cfg_load()
     load_state()

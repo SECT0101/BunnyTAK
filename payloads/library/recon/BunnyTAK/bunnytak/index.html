@@ -43,6 +43,7 @@ details{margin:6px 0}
 .chatlog{height:52vh;overflow-y:auto;background:#0c110e;border:1px solid var(--line);border-radius:8px;padding:8px}
 .msg{white-space:pre-wrap;margin:4px 0;padding:6px 10px;border-radius:8px;max-width:80%;background:#1f2b23}
 .msg.out{margin-left:auto;background:#244a2f}.msg .h{font-size:11px;color:var(--dim)}
+.msg .h a{color:var(--acc)}.msg .x{float:right;margin-left:8px;color:var(--dim);cursor:pointer;text-decoration:none}.msg .x:hover{color:#e55}
 pre{white-space:pre-wrap;background:#0c110e;border:1px solid var(--line);border-radius:6px;padding:8px;font-size:12px;max-height:60vh;overflow:auto}
 .cfg{display:grid;grid-template-columns:minmax(160px,220px) 1fr;gap:4px 10px;align-items:center}
 .cfg h4{grid-column:1/3;margin:14px 0 2px;color:var(--acc);font-size:13px}
@@ -82,12 +83,19 @@ footer{color:var(--dim);font-size:12px;text-align:center;padding:20px}
 </section>
 <section id="t-map">
   <div class="row"><select id="mp-src" onchange="setCfg({MAP_SOURCE:this.value});mapSource(this.value)"></select>
-    <label class="dim">Save to zoom</label><select id="mp-z"><option>13</option><option>14</option><option selected>15</option><option>16</option></select>
+    <label><input type="checkbox" id="mp-users" checked onchange="drawMap()"> Contacts</label>
+    <label><input type="checkbox" id="mp-other" checked onchange="drawMap()"> Other items</label></div>
+  <div class="row"><label class="dim">Save to zoom</label><select id="mp-z"><option>13</option><option>14</option><option selected>15</option><option>16</option></select>
     <button class="b" onclick="saveArea()">Save this area offline</button><button class="b" onclick="act('tiles_stop')">Stop</button>
     <button class="b red" onclick="if(confirm('Delete every saved map tile on the Bunny?'))act('tiles_clear')">Clear saved maps</button><span class="dim" id="mp-st"></span></div>
   <div id="map"></div>
-  <p class="dim" id="mapnote">Click the map to place the Bunny there (manual location). Map tiles come through the Bunny and are kept on it, so places you have viewed or saved work without internet. USGS maps cover the US.</p>
-  <div class="card"><h3>Contacts (range and bearing from the Bunny)</h3><table id="tb-contacts"></table></div>
+  <p class="dim" id="mapnote">Click the map to place the Bunny there (manual location). Click a row below to center on it. Map tiles come through the Bunny and are kept on it, so places you have viewed or saved work without internet. USGS maps cover the US.</p>
+  <div class="grid">
+    <div class="card"><h3>Contacts <span class="dim" id="n-users"></span></h3><p class="dim" style="margin-top:0">TAK users on the server. Range and bearing from the Bunny.</p><table id="tb-users"></table></div>
+    <div class="card"><h3>Other items <span class="dim" id="n-other"></span></h3>
+      <div class="row" style="margin-top:0"><input id="ot-q" placeholder="Filter by name or kind" oninput="render()" style="flex:1"><select id="ot-aff" onchange="render()"><option value="">All</option><option value="f">Friendly</option><option value="h">Hostile</option><option value="n">Neutral</option><option value="u">Unknown</option></select></div>
+      <table id="tb-other"></table></div>
+  </div>
 </section>
 <section id="t-chat">
   <div class="chatlog" id="chatlog"></div>
@@ -95,6 +103,7 @@ footer{color:var(--dim);font-size:12px;text-align:center;padding:20px}
     <select id="chat-to"><option value="">All Chat Rooms</option></select>
     <input id="chat-text" style="flex:1;min-width:200px" placeholder="Message" maxlength="1000">
     <button class="b">Send</button>
+    <button type="button" class="b red" onclick="if(confirm('Clear the whole chat on the Bunny?'))act('chat_clear')">Clear chat</button>
   </form>
   <p class="dim">Others can direct-message the Bunny: <b>status</b>, <b>where</b>, <b>ble</b>, <b>alerts</b>, <b>help</b>.</p>
 </section>
@@ -160,7 +169,7 @@ footer{color:var(--dim);font-size:12px;text-align:center;padding:20px}
         <div class="row"><button class="b" onclick="enroll()">Enroll and connect</button></div>
       </div>
       <div class="kv" id="k-certs" style="margin-top:10px"></div>
-      <div class="row"><button class="b" onclick="diag()">Test connection</button><button class="b" onclick="act('reconnect')">Reconnect</button><button class="b" onclick="act('clock_sync')">Set clock now</button><button class="b" onclick="if(confirm('Put back the certificates that were loaded before the last import or enrollment?'))act('restore_certs')">Restore previous certificates</button></div>
+      <div class="row"><button class="b" onclick="diag()">Test connection</button><button class="b" onclick="portCheck()">Port check</button><button class="b" onclick="act('reconnect')">Reconnect</button><button class="b" onclick="act('clock_sync')">Set clock now</button><button class="b" onclick="if(confirm('Put back the certificates that were loaded before the last import or enrollment?'))act('restore_certs')">Restore previous certificates</button></div>
       <pre id="diag" style="display:none"></pre>
     </div>
     <div class="card wide"><h3>2. Location</h3>
@@ -177,7 +186,7 @@ footer{color:var(--dim);font-size:12px;text-align:center;padding:20px}
       <div class="row"><input type="password" id="newpw" placeholder="New web password (8+)" autocomplete="new-password"><button class="b" onclick="setPw()">Change password</button></div>
       <h3 style="margin-top:12px">Setup check</h3><div class="kv" id="k-check"></div></div>
   </div>
-  <div class="card" style="margin-top:12px"><h3>Log</h3><div class="row"><button class="b" onclick="loadLog()">Refresh</button></div><pre id="log"></pre></div>
+  <div class="card" style="margin-top:12px"><h3>Log</h3><div class="row"><button class="b" onclick="loadLog()">Refresh</button><button class="b" onclick="loadLog(1)">Log from before the last restart</button></div><pre id="log"></pre></div>
 </section>
 </main>
 <footer>BunnyTAK <span id="ver"></span> &middot; SECT0101 &middot; Use only where you are authorized to monitor.</footer>
@@ -227,8 +236,13 @@ function render(){if(!ST)return;const s=ST,st=s.status||{},t=s.tak,p=s.pos,b=s.b
     $("remarks").textContent=s.status_text}
   if(tab=="map"){const t2=s.tiles||{},sel=$("mp-src");if(!sel.options.length){sel.innerHTML=Object.entries(t2.sources||{}).map(([k,v])=>`<option value="${k}">${esc(v)}</option>`).join("");sel.value=t2.source}
     const j=t2.job;$("mp-st").textContent=(j&&j.running?`Saving ${j.done}/${j.total} tiles... `:j?`Last save: ${j.saved} new, ${j.failed} failed${j.error?" - "+j.error:""}. `:"")+`Saved maps: ${t2.mb} of ${t2.limit_mb} MB`;drawMap();
-    $("tb-contacts").innerHTML="<tr><th>Callsign</th><th>Team</th><th>Range</th><th>Bearing</th><th>Seen</th></tr>"+s.contacts.map(c=>`<tr><td>${esc(c.callsign)}</td><td>${esc(c.team)}</td><td>${c.dist==null?"":c.dist<1000?c.dist+" m":(c.dist/1000).toFixed(1)+" km"}</td><td>${c.brg==null?"":c.brg+"&deg;"}</td><td>${ago(c.age)} ago</td></tr>`).join("")}
-  if(tab=="chat"){const sig=s.chat.length+":"+(s.chat.length?s.chat[s.chat.length-1].id:"");if(sig!=chatSig){chatSig=sig;const l=$("chatlog");l.innerHTML=s.chat.map(m=>`<div class="msg ${m.dir}"><div class="h">${esc(m.from)} &rarr; ${esc(m.room)} &middot; ${tm(m.time)}${m.dir=="out"&&m.sent===false?" &middot; queued":""}${m.dir=="in"?` &middot; <a href="#" onclick="replyTo(this.dataset.cs);return false" data-cs="${esc(m.from)}">Reply</a>`:""}</div>${esc(m.text)}</div>`).join("")||'<p class="dim">No messages yet.</p>';l.scrollTop=l.scrollHeight;if(s.unread)act("chat_read")}
+    const us=s.contacts.filter(c=>c.user),q=($("ot-q").value||"").toLowerCase(),af=$("ot-aff").value;
+    const ot=s.contacts.filter(c=>!c.user&&(!q||(c.callsign+" "+kindOf(c.type)).toLowerCase().includes(q))&&(!af||affOf(c.type)==af));
+    $("n-users").textContent="("+us.length+")";$("n-other").textContent="("+ot.length+(ot.length!=s.contacts.length-us.length?" of "+(s.contacts.length-us.length):"")+")";
+    const row=c=>`onclick="centerOn(${c.lat},${c.lon})" style="cursor:pointer"`;
+    $("tb-users").innerHTML=us.length?"<tr><th>Callsign</th><th>Team / role</th><th>Range</th><th>Bearing</th><th>Seen</th></tr>"+us.map(c=>`<tr ${row(c)}><td>${esc(c.callsign)}</td><td><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${colOf(c)};margin-right:5px"></span>${esc(c.team||"-")}${c.role?" &middot; "+esc(c.role):""}</td><td>${rng(c)}</td><td>${c.brg==null?"":c.brg+"&deg;"}</td><td>${ago(c.age)} ago</td></tr>`).join(""):'<tr><td class="dim">No TAK users seen yet.</td></tr>';
+    $("tb-other").innerHTML=ot.length?"<tr><th>Name</th><th>Kind</th><th>Range</th><th>Bearing</th><th>Seen</th></tr>"+ot.map(c=>`<tr ${row(c)}><td><span style="display:inline-block;width:8px;height:8px;background:${colOf(c)};margin-right:5px;transform:rotate(45deg)"></span>${esc(c.callsign)}</td><td>${esc(kindOf(c.type))}</td><td>${rng(c)}</td><td>${c.brg==null?"":c.brg+"&deg;"}</td><td>${ago(c.age)} ago</td></tr>`).join(""):'<tr><td class="dim">Nothing here.</td></tr>'}
+  if(tab=="chat"){const sig=s.chat.length+":"+(s.chat.length?s.chat[0].time+":"+s.chat[s.chat.length-1].time:"");if(sig!=chatSig){chatSig=sig;const l=$("chatlog");l.innerHTML=s.chat.map(m=>`<div class="msg ${m.dir}"><a href="#" class="x" title="Delete this message" onclick="delMsg(this.dataset.id,this.dataset.t);return false" data-id="${esc(m.id||"")}" data-t="${m.time}">&times;</a><div class="h">${m.dir=="in"?`<a href="#" title="Direct message ${esc(m.from)}" onclick="replyTo(this.dataset.cs);return false" data-cs="${esc(m.from)}">${esc(m.from)}</a>`:esc(m.from)} &rarr; ${esc(m.room)} &middot; ${tm(m.time)}${m.dir=="out"&&m.sent===false?" &middot; queued":""}${m.dir=="in"?` &middot; <a href="#" onclick="replyTo(this.dataset.cs);return false" data-cs="${esc(m.from)}">Reply</a>`:""}</div>${esc(m.text)}</div>`).join("")||'<p class="dim">No messages yet.</p>';l.scrollTop=l.scrollHeight;if(s.unread)act("chat_read")}
     dmList($("chat-to"),'<option value="">All Chat Rooms</option>')}
   if(tab=="alerts"){$("al-qnow").textContent=s.quiet?"Quiet hours now":"";$("alertlist").innerHTML=s.alerts.map(a=>`<div class="alert lvl-${a.level}"><b>${esc(a.title)}</b> <span class="dim">${tm(a.time)} &middot; ${esc(a.kind)}</span><br>${esc(a.detail)}</div>`).join("")||'<p class="dim">No alerts.</p>'}
   if(tab=="ble"){kv("k-ble",[["Radio",`<span class="${b.state=="listening"?"ok":"warn"}">${esc(b.state)}</span>${b.error?' <span class="crit">'+esc(b.error)+"</span>":""}`],["Now",esc(b.summary)],["Frames",b.frames+" ("+Math.round(b.bytes/1024)+" KB)"],["Listening for",b.since?ago(s.now-b.since):"-"]]);
@@ -244,13 +258,24 @@ function initMap(){if(map||!window.L){if(!window.L){const sc=document.createElem
   map=L.map("map");mapSource((ST&&ST.tiles&&ST.tiles.source)||"usgs_topo");
   layers=L.layerGroup().addTo(map);const p=ST&&ST.pos;map.setView(p&&p.lat!=null?[p.lat,p.lon]:[20,0],p&&p.lat!=null?16:2);
   map.on("click",e=>{if(confirm("Place the Bunny at "+e.latlng.lat.toFixed(6)+", "+e.latlng.lng.toFixed(6)+"? (manual location)"))act("set_pos",{lat:e.latlng.lat,lon:e.latlng.lng})});drawMap()}
+const TEAM={Cyan:"#00ffff",White:"#ffffff",Yellow:"#ffff00",Orange:"#ff8000",Magenta:"#ff00ff",Red:"#ff0000",Maroon:"#800000",Purple:"#800080","Dark Blue":"#0000a0",Blue:"#0000ff",Teal:"#008080",Green:"#00ff00","Dark Green":"#006400",Brown:"#8b4513"};
+const AFF={f:["Friendly","#4fb3ff"],a:["Friendly","#4fb3ff"],h:["Hostile","#ff5c5c"],s:["Hostile","#ff5c5c"],j:["Hostile","#ff5c5c"],k:["Hostile","#ff5c5c"],n:["Neutral","#7de07d"],u:["Unknown","#f2e231"],p:["Unknown","#f2e231"],o:["Unknown","#f2e231"]};
+function kindOf(t){const p=t.split("-");if(p[0]=="a"){const d=p.slice(2).join("-");const what=d.startsWith("G-U-C")?"ground unit":d.startsWith("G-E-S")?"sensor":d.startsWith("G-E-V")?"vehicle":d.startsWith("G-E")?"equipment":d.startsWith("G-I")?"installation":d.startsWith("G")?"ground":d.startsWith("A")?"aircraft":d.startsWith("S")?"surface vessel":d.startsWith("U")?"subsurface":d.startsWith("P")?"space":"item";return (AFF[p[1]]||["",""])[0].toLowerCase()+" "+what}
+  if(t.startsWith("b-m-p-s-p-i"))return "point (SPI)";if(t.startsWith("b-m-p-w"))return "waypoint";if(t.startsWith("b-m-p"))return "map point";if(t.startsWith("b-m-r"))return "route";if(t.startsWith("b-a"))return "alert";if(t.startsWith("b-r-f-h-c"))return "CASEVAC";if(t.startsWith("b-i-x-i"))return "image";if(t.startsWith("u-d"))return "drawing";if(t.startsWith("u-r"))return "range / bearing";return t}
+function affOf(t){const p=t.split("-");return p[0]=="a"?(AFF[p[1]]?p[1].replace("a","f").replace(/[sjk]/,"h").replace(/[po]/,"u"):"u"):t.startsWith("b-a")?"h":"u"}
+function colOf(c){return c.user?(TEAM[c.team]||"#00ffff"):(AFF[c.type.split("-")[1]]||["","#c0c0c0"])[1]}
+function centerOn(lat,lon){if(map)map.setView([lat,lon],Math.max(map.getZoom(),15))}
+const rng=c=>c.dist==null?"":c.dist<1000?c.dist+" m":(c.dist/1000).toFixed(1)+" km";
+function sq(c){return L.divIcon({className:"",html:`<div style="width:11px;height:11px;background:${c};border:2px solid #000;transform:rotate(45deg)"></div>`,iconSize:[11,11],iconAnchor:[6,6]})}
 function dot(c){return L.divIcon({className:"",html:`<div style="width:14px;height:14px;border-radius:50%;background:${c};border:2px solid #000"></div>`,iconSize:[14,14],iconAnchor:[7,7]})}
 function drawMap(){if(!map||!ST)return;layers.clearLayers();const p=ST.pos;
-  if(p.lat!=null){L.marker([p.lat,p.lon],{icon:dot("#6fcf4a")}).bindTooltip(ST.callsign+" (Bunny)",{permanent:true,direction:"right"}).addTo(layers);if(p.ce<5000)L.circle([p.lat,p.lon],{radius:p.ce,color:"#6fcf4a",weight:1,fillOpacity:.05}).addTo(layers)}
-  ST.contacts.forEach(c=>{const col=c.type.startsWith("a-h")?"#ff5c5c":c.type.startsWith("a-u")?"#f2b631":c.type.startsWith("a-n")?"#7de07d":"#4fb3ff";L.marker([c.lat,c.lon],{icon:dot(col)}).bindTooltip(esc(c.callsign)).addTo(layers)});
+  if(p.lat!=null){L.marker([p.lat,p.lon],{icon:dot("#6fcf4a")}).bindTooltip(ST.callsign+" (Bunny)",{permanent:true,direction:"left"}).addTo(layers);if(p.ce<5000)L.circle([p.lat,p.lon],{radius:p.ce,color:"#6fcf4a",weight:1,fillOpacity:.05}).addTo(layers)}
+  const su=$("mp-users").checked,so=$("mp-other").checked;
+  ST.contacts.forEach(c=>{if(c.user?!su:!so)return;L.marker([c.lat,c.lon],{icon:c.user?dot(colOf(c)):sq(colOf(c))}).bindTooltip(esc(c.callsign)+(c.user?"":" ("+esc(kindOf(c.type))+")"),c.user?{permanent:true,direction:"right"}:{}).addTo(layers)});
   ST.drones.forEach(d=>{if(d.lat==null)return;L.marker([d.lat,d.lon],{icon:dot("#c77dff")}).bindTooltip("UAS "+esc(d.key)).addTo(layers);if(d.op_lat!=null)L.polyline([[d.lat,d.lon],[d.op_lat,d.op_lon]],{color:"#c77dff",weight:1,dashArray:"4"}).addTo(layers)})}
 function dmList(sel,head){const cur=sel.value,names=(ST.dm_targets||[]).slice();if(cur&&cur!="upload"&&!names.includes(cur))names.push(cur);const sig=names.join("|");
   if(sel._n!=sig){sel._n=sig;sel.innerHTML=head+names.map(n=>`<option>${esc(n)}</option>`).join("");sel.value=cur}}
+function delMsg(id,t){if(confirm("Delete this message?"))act("chat_delete",id?{id}:{time:+t})}
 function replyTo(cs){const sel=$("chat-to");if(![...sel.options].some(o=>o.value==cs)){const o=document.createElement("option");o.textContent=cs;sel.appendChild(o)}sel.value=cs;$("chat-text").focus()}
 async function sendChat(e){e.preventDefault();const t=$("chat-text").value.trim();if(!t)return;await act("chat",{text:t,to:$("chat-to").value});$("chat-text").value=""}
 async function loadCfg(){if(cfgLoaded)return;try{const c=await api("/api/cfg");cfgLoaded=true;$("cfgform").innerHTML=c.map(r=>r.section?`<h4>${esc(r.key.replace(/^#\s*/,""))}</h4>`:`<label for="c-${r.key}">${esc(r.key)}</label><input id="c-${r.key}" data-k="${r.key}" ${r.key=="UID"?"readonly title=\"Made once\"":""} ${r.secret?'type="password" placeholder="'+(r.set?"(set - blank keeps it)":"")+'"':""} value="${esc(r.value)}">`).join("")}catch(e){toast(e.message,1)}}
@@ -265,6 +290,7 @@ async function saveCerts(){try{const cfg={};if($("cr-host").value.trim())cfg.TAK
 function setPos(){act("set_pos",{lat:$("lat").value,lon:$("lon").value,site:$("site").value})}
 async function enroll(){if($("en-host").value.trim())await setCfg({TAK_HOST:$("en-host").value.trim()});toast("Enrolling - this can take up to a minute");await act("enroll",{user:$("en-u").value,password:$("en-p").value});$("en-p").value=""}
 function setPw(){act("set_password",{password:$("newpw").value});$("newpw").value=""}
+async function portCheck(){const d=$("diag");d.style.display="block";d.textContent="Checking the USB network, DNS, DHCP and the TAK Server port (up to a minute)...";try{const r=await api("/api/action",{method:"POST",body:JSON.stringify({action:"port_check"})});d.textContent=r.msg}catch(e){d.textContent=e.message}}
 async function diag(){const d=$("diag");d.style.display="block";d.textContent="Testing...";try{const r=await api("/api/action",{method:"POST",body:JSON.stringify({action:"diagnose"})});d.textContent=r.msg}catch(e){d.textContent=e.message}}
 let tileLayer=null;
 function mapSource(src){if(!map)return;if(tileLayer)map.removeLayer(tileLayer);const osm=src=="osm";tileLayer=L.tileLayer("/tiles/"+src+"/{z}/{x}/{y}",{maxZoom:osm?19:16,attribution:osm?"&copy; OpenStreetMap contributors":"USGS The National Map"}).addTo(map)}
@@ -275,7 +301,7 @@ async function loadAlertCfg(){try{const c=await api("/api/cfg"),g=k=>(c.find(r=>
   $("al-kinds").innerHTML=(ST.alert_kinds||[]).map(([k,l])=>`<label style="margin-right:12px"><input type="checkbox" class="al-k" value="${k}" ${on.includes(k)?"checked":""}> ${esc(l)}</label>`).join("");
   $("al-marker").value=g("MARKER_MIN_LEVEL")||"warning";$("al-chat").value=g("CHAT_MIN_LEVEL")||"info";$("al-to").value=g("ALERT_TO");$("al-quiet").value=g("QUIET_HOURS");$("al-qcrit").checked=g("QUIET_CRITICAL")!="0"}catch(e){}}
 function saveAlertCfg(){setCfg({ALERTS_ON:[...document.querySelectorAll(".al-k:checked")].map(i=>i.value).join(","),MARKER_MIN_LEVEL:$("al-marker").value,CHAT_MIN_LEVEL:$("al-chat").value,ALERT_TO:$("al-to").value.trim(),QUIET_HOURS:$("al-quiet").value.trim(),QUIET_CRITICAL:$("al-qcrit").checked?"1":"0"})}
-async function loadLog(){try{$("log").textContent=await api("/api/log");$("log").scrollTop=1e9}catch(e){}}
+async function loadLog(prev){try{$("log").textContent=await api("/api/log"+(prev?"?prev=1":""));$("log").scrollTop=1e9}catch(e){}}
 async function refresh(){try{ST=await api("/api/state");$("login").style.display="none";$("app").style.display="block";render()}catch(e){}}
 (async()=>{nav();await refresh();if(ST)go(tab);else showLogin()})();
 setInterval(refresh,4000);

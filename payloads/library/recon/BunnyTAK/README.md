@@ -18,7 +18,7 @@ Plug the Bunny into a laptop or MDT that shares its internet with it, and BunnyT
 | Feature | What it does |
 |---|---|
 | **Sensor on TAK** | Every `SA_INTERVAL` seconds (default 30) a CoT marker (`a-f-G-E-S`, or the type in `COT_TYPE`) with team and role. Its remarks show the USB mode and host, the uplink, public IP, Bluetooth counts and the location source. If reports stop, the marker goes stale. |
-| **GeoChat** | Send to All Chat Rooms or a direct message from the web console, and read incoming chat. You can direct-message any friendly contact on the map (team members, CloudTAK, sensors and other devices) and anyone who has messaged the Bunny, even when their position is stale; every incoming message has a **Reply** link. Anyone can direct-message the Bunny `status`, `where`, `ble`, `alerts` or `help` for a reply (`CHAT_COMMANDS_FROM` limits who). |
+| **GeoChat** | Send to All Chat Rooms or a direct message from the web console, and read incoming chat. You can direct-message any friendly contact on the map (team members, CloudTAK, sensors and other devices) and anyone who has messaged the Bunny, even when their position is stale; every incoming message has a **Reply** link (or click the sender's name), and **×** deletes a message (**Clear chat** deletes them all, on the Bunny only). Anyone can direct-message the Bunny `status`, `where`, `ble`, `alerts` or `help` for a reply (`CHAT_COMMANDS_FROM` limits who). |
 | **Tracker watch** | The same detections as PagerTAK: Apple Find My (type 0x12), Tile (0xFEED / 0xFEEC), SmartTag (0xFD5A), Google Find My Device (0xFEAA frame 0x40/0x41). **Following**: the same tag heard for `FOLLOW_MIN_SEC` at `FOLLOW_MIN_PLACES` places at least `FOLLOW_MIN_DIST` m apart is a **critical** alert. `TRACKER_ANY` also alerts on any tag nearby. |
 | **Flock Safety and Axon** | Flock (company 0x09C8, `Flock` / `Penguin` / `FS Ext Battery` names, OUI b4:1e:52) and Axon (OUIs 00:25:DF, 00:58:28, 00:C0:D4, 84:70:03) devices nearby are a warning. |
 | **Watched BLE devices** | In the Bluetooth tab, name a device and **Watch** it: an alert when it goes **missing** (not heard for `BLE_MISSING_SEC`), when it **arrives**, or both. **Ignore** keeps your own tags out of tracker alerts. Watch fixed tags and beacons: phones change their Bluetooth address often. |
@@ -29,7 +29,7 @@ Plug the Bunny into a laptop or MDT that shares its internet with it, and BunnyT
 | **Bluetooth survey data package** | Devices heard, trackers, drones and alerts, as a TAK data package with a survey marker. Send it to everyone or one contact, upload it to the server's data packages only, or download it. A copy goes to `loot/BunnyTAK/`. |
 | **TAK setup like ATAK** | A connection package (.zip), certificates (client and truststore, each with its own password), or enrollment with a TAK username and password. TLS with Python's ssl module, or the Bunny's own `openssl` (`TLS_ENGINE`). Warns `CERT_WARN_DAYS` (30) days before the client certificate expires. |
 | **Clock** | The Bunny has no clock battery. BunnyTAK keeps the last good time on flash and sets the clock from the TAK Server (or the web) before TLS, so certificates check and CoT times are right. |
-| **Web console** | Status, Map (offline USGS tiles, contacts, drones), Chat, Alerts, Bluetooth, Settings and Setup on port **8484**, on every interface: open `http://172.16.64.1:8484` on the computer the Bunny is plugged into. Password protected. |
+| **Web console** | Status, Map (USGS or OpenStreetMap, offline USGS tiles, drones, TAK users and an **Other items** list with an affiliation filter; click a row to center on it), Chat, Alerts, Bluetooth, Settings and Setup (with **Port check**: the USB network, routes, DNS, DHCP and the TAK Server port in one report, and the **log from before the last restart**) on port **8484**, on every interface: open `http://172.16.64.1:8484` on the computer the Bunny is plugged into. Password protected. |
 ## Screenshots
 
 Web console, with demo data.
@@ -38,9 +38,9 @@ Web console, with demo data.
 |---|---|
 | <img src="../../../../docs/web-status.jpg" width="420" alt="Status tab: TAK connected, the USB host and uplink, and the marker remarks (demo data)"> | <img src="../../../../docs/web-bluetooth.jpg" width="420" alt="Bluetooth tab: a Remote ID drone and tracker tags (demo data)"> |
 | **Map** | **Alerts** |
-| <img src="../../../../docs/web-map.jpg" width="420" alt="Map tab: the offline USGS The National Map with the Bunny and its contacts (demo data)"> | <img src="../../../../docs/web-alerts.jpg" width="420" alt="Alerts tab (demo data)"> |
+| <img src="../../../../docs/web-map.jpg" width="420" alt="Map tab: the offline USGS The National Map, TAK users and the Other items list (demo data)"> | <img src="../../../../docs/web-alerts.jpg" width="420" alt="Alerts tab (demo data)"> |
 | **Chat** | **Setup** |
-| <img src="../../../../docs/web-chat.jpg" width="420" alt="Chat tab (demo data)"> | <img src="../../../../docs/web-setup.jpg" width="420" alt="Setup tab (demo data)"> |
+| <img src="../../../../docs/web-chat.jpg" width="420" alt="Chat tab: Reply, delete and Clear chat (demo data)"> | <img src="../../../../docs/web-setup.jpg" width="420" alt="Setup tab: TAK Server connection, Port check, location and hostname (demo data)"> |
 
 ## Setup
 
@@ -65,6 +65,7 @@ You can also do all of it in the web console: **Setup > TAK Server connection**.
 The Bunny reaches TAK through the computer it is plugged into, which shares its internet with the Bunny's USB network adapter (Hak5: *Getting the Bash Bunny Online*):
 
 - **Windows** (`RNDIS_ETHERNET`): *Network Connections* (`ncpa.cpl`) > your internet adapter > *Properties > Sharing* > allow sharing with the Bunny's adapter (*USB Ethernet/RNDIS Gadget*). Then give that adapter the static address **172.16.64.64**, mask 255.255.255.0.
+  Each Bunny can show up as a new adapter, and Windows shares with only one at a time. If sharing is on and the address is set but the Bunny still has no internet (the console's **Test connection** fails at DNS), restart the sharing service in PowerShell as administrator: `Restart-Service SharedAccess`.
 - **Linux** (`ECM_ETHERNET`): Hak5's `bunny-connecter.sh`, or NAT from `usb0` to your uplink with the Bunny's adapter at 172.16.64.64.
 - **macOS**: *Internet Sharing* to the Bunny's adapter.
 
@@ -171,7 +172,7 @@ Every setting is in `/root/bunnytak/default.cfg` (`KEY: value`), in the web cons
 | `/root/bunnytak/certs/` | TAK certificates (internal flash only) |
 | `/root/bunnytak/devices.json` | your names, watched and ignored BLE devices |
 | `/root/bunnytak/sites.txt` | saved sites: `name\|lat\|lon` |
-| `/root/bunnytak/logs/` | `bunnytak.log` (also in the web console), `console.log` and `dhcp.log` |
+| `/root/bunnytak/logs/` | `bunnytak.log` (also in the web console), `log-before-restart.txt` (the previous run's, also in the web console), `console.log`, `dhcp.log` and `port-check.txt` |
 | `/root/bunnytak/app/` | the service and web page, copied from the payload folder on every run |
 | `loot/BunnyTAK/` (drive) | `alerts.log`, `ble-YYYYMMDD.csv`, `drones.log`, survey data packages |
 | `bunnytak/` (drive) | drop folder: connection package, `.p12` / `.pem`, `default.cfg`; `web-password.txt` |

@@ -7,7 +7,7 @@
 #                drones, alerts, a Bluetooth survey data package and a web console. Switch 2 logs Bluetooth
 #                offline and sends it the next time BunnyTAK runs online.
 # Author:        SECT0101
-# Version:       1.0.0
+# Version:       1.0.1
 # Category:      Recon
 # Target:        Any computer that shares its internet with the Bunny (Windows RNDIS, Linux / macOS ECM)
 # Attackmodes:   Ethernet (RNDIS_ETHERNET / ECM_ETHERNET)

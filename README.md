@@ -20,13 +20,13 @@ ATAK (left) and WinTAK (right): BUNNY-1 as a sensor marker, a Remote ID drone, t
 
 ## Web console
 
-<p align="center"><img src="docs/web-map.jpg" width="49%" alt="BunnyTAK web console Map tab: the offline USGS The National Map with the Bunny and its contacts (demo data)"> <img src="docs/web-bluetooth.jpg" width="49%" alt="BunnyTAK web console Bluetooth tab: a Remote ID drone and tracker tags (demo data)"></p>
+<p align="center"><img src="docs/web-map.jpg" width="49%" alt="BunnyTAK web console Map tab: the offline USGS The National Map, TAK users and the Other items list (demo data)"> <img src="docs/web-bluetooth.jpg" width="49%" alt="BunnyTAK web console Bluetooth tab: a Remote ID drone and tracker tags (demo data)"></p>
 
 ## Payload
 
 | Payload | Device | Version | Description |
 |---|---|---|---|
-| [BunnyTAK](payloads/library/recon/BunnyTAK/) | Bash Bunny Mark II (Mark I without Bluetooth) | 1.0.0 | The Bunny on TAK as a sensor on its USB host or on a router's LAN: position and status reports and GeoChat; passive Bluetooth LE tracker / counter-surveillance watch (Find My, Tile, SmartTag, Google Find My, Flock Safety, Axon) with a *following* alert; watched BLE devices (missing / arrived); Bluetooth Remote ID drones as TAK markers; alerts with per-type settings and quiet hours; privacy switches; a Bluetooth survey data package; an offline Bluetooth log on switch 2 that is sent later; TAK setup like ATAK (connection package, certificates with their own passwords, or enrollment); a LAN address by DHCP with your hostname when it runs from a router's USB port; and a web console on port 8484 with an offline map. |
+| [BunnyTAK](payloads/library/recon/BunnyTAK/) | Bash Bunny Mark II (Mark I without Bluetooth) | 1.0.1 | The Bunny on TAK as a sensor on its USB host or on a router's LAN: position and status reports and GeoChat; passive Bluetooth LE tracker / counter-surveillance watch (Find My, Tile, SmartTag, Google Find My, Flock Safety, Axon) with a *following* alert; watched BLE devices (missing / arrived); Bluetooth Remote ID drones as TAK markers; alerts with per-type settings and quiet hours; privacy switches; a Bluetooth survey data package; an offline Bluetooth log on switch 2 that is sent later; TAK setup like ATAK (connection package, certificates with their own passwords, or enrollment); a LAN address by DHCP with your hostname when it runs from a router's USB port; and a web console on port 8484 with an offline map. |
 
 ## Repository layout
 

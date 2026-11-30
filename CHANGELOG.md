@@ -2,6 +2,12 @@
 
 BunnyTAK versions (the payload in `payloads/library/recon/BunnyTAK`). Newest first.
 
+## 1.0.1
+- Chat: delete one message (×) or clear the whole chat (**Clear chat**), and click a sender's name to direct-message them. Sender names and Reply links are easier to read.
+- Map: **Contacts** (TAK users, in their team colour) and an **Other items** list with a name filter and Friendly / Hostile / Neutral / Unknown, each with a tick box on the map. Click a row to center the map on it. The Bunny's own label no longer covers your ATAK's when they share a spot.
+- Setup: **Port check** puts the USB network, routes, DNS, ARP, the router DHCP, name lookups and whether the TAK Server's port answers in one report (also saved to `logs/port-check.txt`). The Log card shows the **log from before the last restart** (`logs/log-before-restart.txt`).
+- README: on Windows, `Restart-Service SharedAccess` when sharing is on but the Bunny has no internet.
+
 ## 1.0.0
 - First release for the Bash Bunny Mark II (firmware 1.7): `payload.txt` plus a Python 2.7 service and web console in `bunnytak/`. Also runs on the first Bash Bunny (Mark I, firmware 1.6): BunnyTAK sees there is no Bluetooth radio, reports as "Bash Bunny Mark I", shows **No Bluetooth (Mark I)** and runs everything except the Bluetooth features.
 - Sensor on TAK: a position and status marker (`a-f-G-E-S`) every 30 s with team and role, plus GeoChat send and receive. Chat commands `status`, `where`, `ble`, `alerts` and `help`.
